@@ -1,0 +1,57 @@
+---
+title: "Homework 5"
+author: "Zichen Fan"
+date: "2025-11-12"
+output: github_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(tidyverse)
+library(ggplot2)
+```
+
+## Problem 1 
+```{r share birthday}
+# Function to check if at least two people share a birthday
+birthday_shared = function(n) {
+  # Randomly draw n birthdays (from 1 to 365)
+  birthdays <- sample(1:365, n, replace = TRUE)
+  
+  # Check for duplicates
+  if (length(unique(birthdays)) < n) {
+    return(TRUE)   # At least two share a birthday
+  } else {
+    return(FALSE)  # All birthdays unique
+  }
+}
+
+```
+
+```{r p1 visual}
+estimate_prob = function(n, trials = 10000) {
+  mean(replicate(trials, birthday_shared(n)))
+}
+
+set.seed(123)  
+group_sizes  =  2:50
+probs  =  sapply(group_sizes, function(n) estimate_prob(n, trials = 10000))
+results = data.frame(group_size = group_sizes, probability = probs)
+
+library(ggplot2)
+
+results |>
+  ggplot(aes(x = group_size, y = probability)) +
+  geom_line() +
+  geom_point() +
+  labs(
+    x = "Group size (n)",
+    y = "P(at least two share a birthday)",
+    title = "Birthday problem simulation (10000 trials per n)"
+  ) +
+  theme_minimal()
+```
+
+The simulation results show that the probability of at least two people sharing a birthday increases rapidly with group size. The curve rises slowly at first, then sharply after around 15 people, surpassing 0.5 near **n = 23**, which aligns with the classic “birthday paradox.” Beyond 40 people, the probability approaches 1, meaning shared birthdays become almost certain in larger groups.
+
+## problem 2=
