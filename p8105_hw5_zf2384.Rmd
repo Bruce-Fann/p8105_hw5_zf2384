@@ -145,4 +145,85 @@ plot_estimate =
 
 plot_estimate
 ```
-No, the sample average of $\hat{\mu} $ from *only* the rejected tests will be higher than the true value of $\mu$. This overestimation is most severe when the true $\mu$ is small and power is low. This happens because the $p < 0.05$ threshold acts as a filter: when the true effect is small, only the simulations that, by pure random chance, produce an unusually high $\hat{\mu}$ are "selected" as significant. As the true $\mu$ and power increase, nearly all simulations are rejected, this selection bias disappears, and the average $\hat{\mu}$ of the rejected group converges to the true $\mu$.
+No, the sample average of $\hat{\mu}$ from *only* the rejected tests will be higher than the true value of $\mu$. This overestimation is most severe when the true $\mu$ is small and power is low. This happens because the $p < 0.05$ threshold acts as a filter: when the true effect is small, only the simulations that, by pure random chance, produce an unusually high $\hat{\mu}$ are "selected" as significant. As the true $\mu$ and power increase, nearly all simulations are rejected, this selection bias disappears, and the average $\hat{\mu}$ of the rejected group converges to the true $\mu$.
+
+## Problem 3
+The raw data set contains 52,179 entries and 12 columns, Key variables include: A unique identifier for each incident, The date the incident was reported (currently stored as an integer, e.g., 20100504). basic Information about the victim (victim_last, victim_first, victim_race, etc.),location information for the incident(city, state, lat, lon), and the status of the case (e.g., "Closed by arrest", "Closed without arrest").
+
+```{r clean data}
+homicide = read.csv("data/homicide-data.csv")|>
+  mutate(city_state = str_c(city, state, sep = ", "))
+
+homicide |>
+  group_by(city) |>
+  summarize(
+    total_homicide = n(),
+    unsolved_homicide = sum(disposition %in% c("Closed without arrest", "Open/No arrest"))
+  )
+```
+
+
+
+```{r baltimore}
+baltimore_md = homicide |>
+  filter(city_state == "Baltimore, MD") |>
+  summarize(
+    n_total = n(),
+    x_unsolved = sum(disposition %in% c("Closed without arrest", "Open/No arrest"))
+  )
+
+#  use pull() to get the single number from the tibble
+prop_test_bm = prop.test(
+  x = baltimore_md |> pull(x_unsolved),
+  n = baltimore_md |> pull(n_total)
+)|> broom::tidy() |>
+  select(estimate, conf.low, conf.high)
+
+print(prop_test_bm)
+```
+
+```{r}
+city_proportions = homicide |>
+  group_by(city_state) |>
+  summarize(
+    n_total = n(),
+    x_unsolved = sum(disposition %in% c("Closed without arrest", "Open/No arrest")),
+    .groups = "drop" # Drop grouping for the next steps
+  ) |>
+  # This creates a "list-column" named 'tidied_test'
+  mutate(
+    tidied_test = map2(
+      .x = x_unsolved, 
+      .y = n_total,
+      ~ prop.test(x = .x, n = .y) |> broom::tidy()
+    )
+  ) |>
+  
+  #  Expand the list-column into regular columns
+  # takes the 1-row tibbles from 'tidied_test' and expands them
+  unnest(tidied_test) |>
+  
+  # Select and arrange the final columns
+  select(city_state, estimate, conf.low, conf.high, n_total) |>
+  arrange(desc(estimate))
+
+print(city_proportions)
+```
+
+```{r plotting}
+city_proportions |>
+  ggplot(aes(x = reorder(city_state, estimate), y = estimate))+
+  geom_point()+
+  geom_errorbar(
+    aes(ymin = conf.low, ymax = conf.high), 
+    width = 0.25,
+    color = "darkred"  
+  ) +
+  theme_classic()+
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))+
+  labs(
+    x = "City and State",  
+    y = "Estimated Proportion of Unsolved Homicides" 
+  )
+```
+
