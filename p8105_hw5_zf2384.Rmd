@@ -9,6 +9,9 @@ output: github_document
 knitr::opts_chunk$set(echo = TRUE)
 library(tidyverse)
 library(ggplot2)
+library(broom)
+library(patchwork)
+library(purrr)
 ```
 
 ## Problem 1 
@@ -33,7 +36,7 @@ estimate_prob = function(n, trials = 10000) {
   mean(replicate(trials, birthday_shared(n)))
 }
 
-set.seed(123)  
+set.seed(123)  # for replication
 group_sizes  =  2:50
 probs  =  sapply(group_sizes, function(n) estimate_prob(n, trials = 10000))
 results = data.frame(group_size = group_sizes, probability = probs)
@@ -54,4 +57,92 @@ results |>
 
 The simulation results show that the probability of at least two people sharing a birthday increases rapidly with group size. The curve rises slowly at first, then sharply after around 15 people, surpassing 0.5 near **n = 23**, which aligns with the classic “birthday paradox.” Beyond 40 people, the probability approaches 1, meaning shared birthdays become almost certain in larger groups.
 
-## problem 2=
+## Problem 2
+
+```{r problem 2}
+
+set.seed(123)
+
+# function of simulation for given mu
+simulate_one_mu = function(mu_true, n = 30, sigma = 5, num_sim = 5000) {
+  
+  tibble(sim = 1:num_sim) |>
+    mutate(
+      # form data
+      x = map(sim, ~ rnorm(n, mean = mu_true, sd = sigma)),
+      
+      # t-test result
+      ttest = map(x, ~ t.test(.x, mu = 0)),
+      result = map(ttest, broom::tidy),
+      
+      # extract μ and p
+      estimate = map_dbl(result, "estimate"),
+      pvalue   = map_dbl(result, "p.value"),
+      rejected = pvalue < 0.05,
+      mu_true  = mu_true
+    ) |>
+    select(mu_true, estimate, pvalue, rejected)
+}
+
+
+# ---- for μ = 0:6 ----
+mu0_results = map_df(0, simulate_one_mu)
+
+mu_values = 1:6
+
+sim_results = map_df(mu_values, simulate_one_mu)
+
+# ---- calculate the power ----
+power_df =
+  sim_results |>
+  group_by(mu_true) |>
+  summarise(power = mean(rejected))
+power_df
+# ---- calculate estimate ----
+estimate_df =
+  sim_results |>
+  group_by(mu_true) |>
+  summarise(
+    mean_estimate_all = mean(estimate),
+    mean_estimate_rejected = mean(estimate[rejected])
+  )
+estimate_df
+
+```
+
+```{r plot 1}
+# ---- Plot 1: Effect size vs Power ----
+plot_power =
+  power_df |>
+  ggplot(aes(x = mu_true, y = power)) +
+  geom_line() +
+  geom_point() +
+  labs(
+    x = "True μ",
+    y = "Power (Pr Reject H0)"
+  ) +
+  theme_minimal()
+
+plot_power
+```
+The larger the effect size, the higher the statistical power
+
+```{r plot 2}
+# ---- Plot 2: Estimates ----
+plot_estimate =
+  estimate_df |>
+  ggplot(aes(x = mu_true)) +
+  geom_line(aes(y = mean_estimate_all), color = "black") +
+  geom_point(aes(y = mean_estimate_all), color = "black") +
+  geom_line(aes(y = mean_estimate_rejected), color = "red") +
+  geom_point(aes(y = mean_estimate_rejected), color = "red") +
+  labs(
+    x = "True μ",
+    y = "Average μ̂",
+    title = "Black = all samples; Red = only rejected samples"
+  ) +
+  theme_minimal()
+
+plot_estimate
+```
+No, the sample average of $\hat{\mu} $ from *only* the rejected tests will be higher than the true value of $\mu$. This overestimation is most severe when the true $\mu$ is small and power is low. This happens because the $p < 0.05$ threshold acts as a filter: when the true effect is small, only the simulations that, by pure random chance, produce an unusually high $\hat{\mu}$ are "selected" as significant. As the true $\mu$ and power increase, nearly all simulations are rejected, this selection bias disappears, and the average $\hat{\mu}$ of the rejected group converges to the true $\mu$.
